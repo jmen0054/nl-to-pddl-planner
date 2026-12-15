@@ -20,6 +20,30 @@ SYSTEM_PROMPT = (
     "Use only predicates and types from the domain. "
     "Output ONLY the PDDL problem, with no explanation."
 )
+# Few-shot example: one worked task + correct answer, shown to the model before the real task.
+# Uses different blocks (D, E, F) so the model can't just copy the answer.
+USE_FEW_SHOT = True
+
+EXAMPLE_TASK = (
+    "There are three blocks: D, E and F. "
+    "Block E is on top of block F. Blocks D and F are on the table. "
+    "The robot hand is empty. "
+    "Goal: build a tower with F on top of D, and D on top of E."
+)
+
+EXAMPLE_PDDL = """(define (problem example-def)
+  (:domain blocksworld)
+  (:objects D E F - block)
+  (:init
+    (on E F)
+    (ontable F)
+    (ontable D)
+    (clear E)
+    (clear D)
+    (handempty))
+  (:goal
+    (and (on F D)
+         (on D E))))"""
 
 
 def ask_llm(messages):
@@ -38,6 +62,7 @@ def extract_pddl(text):
 
 
 def load_and_check(domain_text, problem_text):
+
     """Try to parse the problem and check its start state.
 
     Returns (problem, errors). If errors is empty, the problem is ready to plan.
@@ -48,17 +73,21 @@ def load_and_check(domain_text, problem_text):
         return None, [f"The PDDL could not be parsed: {e}"]
     return problem, check_blocksworld_state(problem)
 
-
 def generate_with_repair(domain_text, task):
     """Ask the LLM for a problem file, feeding back errors until it passes or we give up."""
-    messages = [
-        {"role": "system", "content": SYSTEM_PROMPT},
-        {
-            "role": "user",
-            "content": f"Domain:\n{domain_text}\n\nTask:\n{task}\n\n"
-                       "Write the PDDL problem file. Use (:domain blocksworld).",
-        },
-    ]
+
+    def make_request(t):
+        return (f"Domain:\n{domain_text}\n\nTask:\n{t}\n\n"
+                "Write the PDDL problem file. Use (:domain blocksworld).")
+
+    messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+
+    # Show the worked example as if it were an earlier question and a perfect answer
+    if USE_FEW_SHOT:
+        messages.append({"role": "user", "content": make_request(EXAMPLE_TASK)})
+        messages.append({"role": "assistant", "content": EXAMPLE_PDDL})
+
+    messages.append({"role": "user", "content": make_request(task)})
 
     for attempt in range(1, MAX_ATTEMPTS + 1):
         print(f"\n--- Attempt {attempt} ---")
@@ -87,6 +116,9 @@ def generate_with_repair(domain_text, task):
 
     return None, None, MAX_ATTEMPTS
 
+
+
+        
 
 def plan_and_validate(problem):
     """Solve the problem and independently validate the plan."""
