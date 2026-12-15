@@ -1,0 +1,17 @@
+; ERROR: Block hand is on "EMPTY", which is not a block, "table" or "hand".
+; LLM JSON: {   "init": {     "B": "E",     "E": "table",     "A": "D",     "D": "C",     "C": "table",     "hand": "empty"   },   "goal": [     ["C", "A"],     ["A", "B"],     ["D", "table"]   ] }
+{
+  "init": {
+    "B": "E",
+    "E": "table",
+    "A": "D",
+    "D": "C",
+    "C": "table",
+    "hand": "empty"
+  },
+  "goal": [
+    ["C", "A"],
+    ["A", "B"],
+    ["D", "table"]
+  ]
+}

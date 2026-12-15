@@ -2,50 +2,24 @@ import csv
 import json
 from pathlib import Path
 
+from blocks_world import goal_facts, init_facts
 from check_state import get_true_facts
 from pipeline import DOMAIN_FILE, MAX_ATTEMPTS, generate_with_repair, plan_and_validate
+from structured_pipeline import generate_structured_with_repair
 
 TASKS_FILE = "tasks/blocksworld_tasks.json"
 RESULTS_FILE = "results/results.csv"
 
-
-# ---------- Ground truth -> sets of facts ----------
-
-def truth_init_facts(task):
-    """Turn the ground-truth positions into the full set of true start facts."""
-    init = {b.lower(): s.lower() for b, s in task["init"].items()}
-    facts = set()
-    for block, support in init.items():
-        if support == "table":
-            facts.add(("ontable", block))
-        elif support == "hand":
-            facts.add(("holding", block))
-        else:
-            facts.add(("on", block, support))
-
-    # A block is clear if it is not held and nothing sits on it
-    covered = {s for s in init.values() if s not in ("table", "hand")}
-    for block, support in init.items():
-        if support != "hand" and block not in covered:
-            facts.add(("clear", block))
-
-    if "hand" not in init.values():
-        facts.add(("handempty",))
-    return facts
+# Each condition: (label, generator function, use_few_shot)
+CONDITIONS = [
+    ("pddl zero-shot", generate_with_repair, False),
+    ("pddl few-shot", generate_with_repair, True),
+    ("json zero-shot", generate_structured_with_repair, False),
+    ("json few-shot", generate_structured_with_repair, True),
+]
 
 
-def truth_goal_facts(task):
-    """Turn the ground-truth goal pairs into a set of goal facts."""
-    facts = set()
-    for top, bottom in task["goal"]:
-        if bottom.lower() == "table":
-            facts.add(("ontable", top.lower()))
-        else:
-            facts.add(("on", top.lower(), bottom.lower()))
-    return facts
-
-
-# ---------- LLM problem -> sets of facts ----------
+# ---------- LLM problem -> goal facts ----------
 
 def llm_goal_facts(problem):
     """Collect the goal facts from a parsed problem, unpacking any (and ...)."""
@@ -68,42 +42,47 @@ def grade(attempt, task):
     """Return a status for one attempt: parse_error, inconsistent, wrong or correct."""
     problem = attempt["problem"]
     if problem is None:
-        return "parse_error"
+        # The JSON pipeline reports invalid descriptions before any PDDL exists
+        return "inconsistent" if attempt.get("raw") is not None else "parse_error"
     if attempt["errors"]:
         return "inconsistent"
-    if get_true_facts(problem) != truth_init_facts(task):
+    if get_true_facts(problem) != init_facts(task["init"]):
         return "wrong"
-    if llm_goal_facts(problem) != truth_goal_facts(task):
+    if llm_goal_facts(problem) != goal_facts(task["goal"]):
         return "wrong"
     return "correct"
 
 
 # ---------- Run everything ----------
 
+def save_attempts(attempts, out_dir, task_id):
+    """Save every attempt, with its errors (and the raw JSON, if any) as comments."""
+    for i, a in enumerate(attempts, start=1):
+        if a["errors"]:
+            header = "".join("; ERROR: " + e.replace("\n", "\n; ") + "\n" for e in a["errors"])
+        else:
+            header = "; CHECK OK\n"
+        if a.get("raw") is not None:
+            header += "; LLM JSON: " + a["raw"].strip().replace("\n", " ") + "\n"
+        (out_dir / f"{task_id}_attempt{i}.txt").write_text(header + a["text"] + "\n")
+
+
 def run(conditions):
     domain_text = Path(DOMAIN_FILE).read_text()
     tasks = json.loads(Path(TASKS_FILE).read_text())
     rows = []
 
-    for use_few_shot in conditions:
-        label = "few-shot" if use_few_shot else "zero-shot"
+    for label, generate, use_few_shot in conditions:
         print(f"\n===== {label} =====")
-        out_dir = Path("results/outputs") / label
+        out_dir = Path("results/outputs") / label.replace(" ", "_")
         out_dir.mkdir(parents=True, exist_ok=True)
 
         for task in tasks:
-            attempts = generate_with_repair(
+            attempts = generate(
                 domain_text, task["description"],
                 use_few_shot=use_few_shot, max_attempts=MAX_ATTEMPTS, verbose=False,
             )
-
-            # Save every attempt, with its errors as PDDL comments at the top
-            for i, a in enumerate(attempts, start=1):
-                if a["errors"]:
-                    header = "".join("; ERROR: " + e.replace("\n", "\n; ") + "\n" for e in a["errors"])
-                else:
-                    header = "; CHECK OK\n"
-                (out_dir / f"{task['id']}_attempt{i}.pddl").write_text(header + a["text"] + "\n")
+            save_attempts(attempts, out_dir, task["id"])
 
             first_status = grade(attempts[0], task)
             final_status = grade(attempts[-1], task)
@@ -130,18 +109,20 @@ def run(conditions):
 
 def summarise(rows):
     print("\n===== Summary: tasks correct (out of each condition) =====")
-    print(f"{'condition':12s} {'no repair':>10s} {'with repair':>12s} {'valid plan, wrong problem':>27s}")
-    for label in sorted({r["condition"] for r in rows}):
+    print(f"{'condition':16s} {'no repair':>10s} {'with repair':>12s} {'valid plan, wrong problem':>27s}")
+    for label, _, _ in CONDITIONS:
         sub = [r for r in rows if r["condition"] == label]
+        if not sub:
+            continue
         n = len(sub)
         first = sum(r["first_attempt"] == "correct" for r in sub)
         final = sum(r["after_repair"] == "correct" for r in sub)
         silent = sum(r["after_repair"] == "wrong" and r["plan_valid"] for r in sub)
-        print(f"{label:12s} {first:>6d}/{n:<3d} {final:>8d}/{n:<3d} {silent:>23d}/{n:<3d}")
+        print(f"{label:16s} {first:>6d}/{n:<3d} {final:>8d}/{n:<3d} {silent:>23d}/{n:<3d}")
 
 
 if __name__ == "__main__":
-    rows = run(conditions=[False, True])
+    rows = run(CONDITIONS)
 
     Path(RESULTS_FILE).parent.mkdir(parents=True, exist_ok=True)
     with open(RESULTS_FILE, "w", newline="") as f:

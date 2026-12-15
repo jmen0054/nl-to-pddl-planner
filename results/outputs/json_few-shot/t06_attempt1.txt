@@ -1,0 +1,17 @@
+; CHECK OK
+; LLM JSON: {"init": {"D": "C", "C": "B", "B": "A", "A": "table"}, "goal": [["D", "table"], ["C", "table"], ["B", "table"], ["A", "table"]]}
+(define (problem task)
+  (:domain blocksworld)
+  (:objects a b c d - block)
+  (:init
+    (clear d)
+    (handempty)
+    (on b a)
+    (on c b)
+    (on d c)
+    (ontable a))
+  (:goal
+    (and (ontable a)
+         (ontable b)
+         (ontable c)
+         (ontable d))))
