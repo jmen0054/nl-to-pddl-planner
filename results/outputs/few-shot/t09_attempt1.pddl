@@ -1,0 +1,21 @@
+; CHECK OK
+(define (problem example-def)
+  (:domain blocksworld)
+  (:objects A B C D E - block)
+  (:init
+    (ontable A)
+    (ontable B)
+    (ontable C)
+    (ontable D)
+    (ontable E)
+    (clear A)
+    (clear B)
+    (clear C)
+    (clear D)
+    (clear E)
+    (handempty))
+  (:goal
+    (and (on A B)
+         (on B C)
+         (on C D)
+         (on D E))))
