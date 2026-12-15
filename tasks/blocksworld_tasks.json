@@ -1,0 +1,82 @@
+[
+    {
+      "id": "t01",
+      "difficulty": "easy",
+      "description": "There are two blocks, A and B. Block A is on top of block B, and B is on the table. The robot hand is empty. Goal: put B on top of A.",
+      "blocks": ["A", "B"],
+      "init": {"A": "B", "B": "table"},
+      "goal": [["B", "A"]]
+    },
+    {
+      "id": "t02",
+      "difficulty": "easy",
+      "description": "Blocks A, B and C are all sitting separately on the table, and the robot hand is empty. Goal: stack them into a tower with A at the bottom, B in the middle and C on top.",
+      "blocks": ["A", "B", "C"],
+      "init": {"A": "table", "B": "table", "C": "table"},
+      "goal": [["B", "A"], ["C", "B"]]
+    },
+    {
+      "id": "t03",
+      "difficulty": "easy",
+      "description": "There are three blocks: A, B and C. Block C is on top of block A. Blocks A and B are on the table. The robot hand is empty. Goal: build a tower with A on top of B, and B on top of C.",
+      "blocks": ["A", "B", "C"],
+      "init": {"A": "table", "B": "table", "C": "A"},
+      "goal": [["A", "B"], ["B", "C"]]
+    },
+    {
+      "id": "t04",
+      "difficulty": "medium",
+      "description": "There is a tower of three blocks: A is on B, B is on C, and C is on the table. The robot hand is empty. Goal: reverse the tower, so that C is on B and B is on A.",
+      "blocks": ["A", "B", "C"],
+      "init": {"A": "B", "B": "C", "C": "table"},
+      "goal": [["C", "B"], ["B", "A"]]
+    },
+    {
+      "id": "t05",
+      "difficulty": "medium",
+      "description": "There are four blocks in two stacks. Block B is stacked on block A, and block D is stacked on block C. Blocks A and C are on the table. The robot hand is empty. Goal: get block A on top of block C.",
+      "blocks": ["A", "B", "C", "D"],
+      "init": {"A": "table", "B": "A", "C": "table", "D": "C"},
+      "goal": [["A", "C"]]
+    },
+    {
+      "id": "t06",
+      "difficulty": "medium",
+      "description": "Four blocks form a single tower: D is on C, C is on B, B is on A, and A is on the table. The robot hand is empty. Goal: every block should be on the table.",
+      "blocks": ["A", "B", "C", "D"],
+      "init": {"A": "table", "B": "A", "C": "B", "D": "C"},
+      "goal": [["A", "table"], ["B", "table"], ["C", "table"], ["D", "table"]]
+    },
+    {
+      "id": "t07",
+      "difficulty": "medium",
+      "description": "The robot is currently holding block A. Blocks B and C are each on the table. Goal: block A should end up on block C, and block C on block B.",
+      "blocks": ["A", "B", "C"],
+      "init": {"A": "hand", "B": "table", "C": "table"},
+      "goal": [["A", "C"], ["C", "B"]]
+    },
+    {
+      "id": "t08",
+      "difficulty": "hard",
+      "description": "There are five blocks. E sits on D, D sits on C, and C is on the table. A and B are both on the table by themselves. The robot hand is empty. Goal: A should be on B, and C should be on E.",
+      "blocks": ["A", "B", "C", "D", "E"],
+      "init": {"A": "table", "B": "table", "C": "table", "D": "C", "E": "D"},
+      "goal": [["A", "B"], ["C", "E"]]
+    },
+    {
+      "id": "t09",
+      "difficulty": "hard",
+      "description": "Five blocks A, B, C, D and E are each on the table, and the robot hand is empty. Goal: build one tall tower with A at the bottom, then B, then C, then D, and E at the very top.",
+      "blocks": ["A", "B", "C", "D", "E"],
+      "init": {"A": "table", "B": "table", "C": "table", "D": "table", "E": "table"},
+      "goal": [["B", "A"], ["C", "B"], ["D", "C"], ["E", "D"]]
+    },
+    {
+      "id": "t10",
+      "difficulty": "hard",
+      "description": "Block B is on top of block E, and E is on the table. Block A is on top of block D, D is on top of block C, and C is on the table. The robot hand is empty. Goal: C should be on A, and A should be on B, and D should end up on the table.",
+      "blocks": ["A", "B", "C", "D", "E"],
+      "init": {"A": "D", "B": "E", "C": "table", "D": "C", "E": "table"},
+      "goal": [["C", "A"], ["A", "B"], ["D", "table"]]
+    }
+  ]
