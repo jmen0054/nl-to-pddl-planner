@@ -1,0 +1,122 @@
+import re
+import sys
+from pathlib import Path
+
+import ollama
+from unified_planning.io import PDDLReader
+from unified_planning.shortcuts import OneshotPlanner, PlanValidator, get_environment
+
+from check_state import check_blocksworld_state
+
+get_environment().credits_stream = None
+
+MODEL = "qwen2.5-coder:3b"
+DOMAIN_FILE = "pddl/blocksworld_domain.pddl"
+MAX_ATTEMPTS = 3
+
+SYSTEM_PROMPT = (
+    "You are an expert in PDDL. Given a PDDL domain and a task described in "
+    "natural language, write the matching PDDL problem file. "
+    "Use only predicates and types from the domain. "
+    "Output ONLY the PDDL problem, with no explanation."
+)
+
+
+def ask_llm(messages):
+    """Send the conversation so far to the local model and return its reply text."""
+    response = ollama.chat(model=MODEL, messages=messages, options={"temperature": 0})
+    return response["message"]["content"]
+
+
+def extract_pddl(text):
+    """Pull the PDDL out of the model's reply, removing ``` code fences if present."""
+    match = re.search(r"```(?:pddl|lisp)?\s*(.*?)```", text, re.DOTALL)
+    if match:
+        return match.group(1).strip()
+    start = text.find("(define")
+    return text[start:].strip() if start != -1 else text.strip()
+
+
+def load_and_check(domain_text, problem_text):
+    """Try to parse the problem and check its start state.
+
+    Returns (problem, errors). If errors is empty, the problem is ready to plan.
+    """
+    try:
+        problem = PDDLReader().parse_problem_string(domain_text, problem_text)
+    except Exception as e:
+        return None, [f"The PDDL could not be parsed: {e}"]
+    return problem, check_blocksworld_state(problem)
+
+
+def generate_with_repair(domain_text, task):
+    """Ask the LLM for a problem file, feeding back errors until it passes or we give up."""
+    messages = [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {
+            "role": "user",
+            "content": f"Domain:\n{domain_text}\n\nTask:\n{task}\n\n"
+                       "Write the PDDL problem file. Use (:domain blocksworld).",
+        },
+    ]
+
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        print(f"\n--- Attempt {attempt} ---")
+        reply = ask_llm(messages)
+        problem_text = extract_pddl(reply)
+        print(problem_text)
+
+        problem, errors = load_and_check(domain_text, problem_text)
+        if not errors:
+            print("Check: OK")
+            return problem, problem_text, attempt
+
+        print("Check: FAILED")
+        for error in errors:
+            print("  -", error)
+
+        # Feed the model its own answer plus the errors, and ask for a fix
+        messages.append({"role": "assistant", "content": reply})
+        feedback = (
+            "Your problem file has these mistakes:\n"
+            + "\n".join(f"- {e}" for e in errors)
+            + "\n\nRe-read the task and write the corrected PDDL problem file. "
+              "Output ONLY the PDDL problem."
+        )
+        messages.append({"role": "user", "content": feedback})
+
+    return None, None, MAX_ATTEMPTS
+
+
+def plan_and_validate(problem):
+    """Solve the problem and independently validate the plan."""
+    with OneshotPlanner(name="pyperplan") as planner:
+        result = planner.solve(problem)
+    print("\nPlanner status:", result.status.name)
+    if result.plan is None:
+        print("No plan found.")
+        return
+    print("Plan:")
+    for step, action in enumerate(result.plan.actions, start=1):
+        print(f"  {step}. {action}")
+    with PlanValidator(problem_kind=problem.kind, plan_kind=result.plan.kind) as validator:
+        validation = validator.validate(problem, result.plan)
+    print("Validation:", validation.status.name)
+
+
+if __name__ == "__main__":
+    domain_text = Path(DOMAIN_FILE).read_text()
+    task = (
+        "There are three blocks: A, B and C. "
+        "Block C is on top of block A. Blocks A and B are on the table. "
+        "The robot hand is empty. "
+        "Goal: build a tower with A on top of B, and B on top of C."
+    )
+
+    problem, problem_text, attempts = generate_with_repair(domain_text, task)
+    if problem is None:
+        print(f"\nGave up after {attempts} attempts.")
+        sys.exit(1)
+
+    print(f"\nPassed the check after {attempts} attempt(s).")
+    plan_and_validate(problem)
