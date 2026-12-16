@@ -20,6 +20,7 @@ SYSTEM_PROMPT = (
     "Use only predicates and types from the domain. "
     "Output ONLY the PDDL problem, with no explanation."
 )
+
 # Few-shot example: one worked task + correct answer, shown to the model before the real task.
 # Uses different blocks (D, E, F) so the model can't just copy the answer.
 USE_FEW_SHOT = True
@@ -62,7 +63,6 @@ def extract_pddl(text):
 
 
 def load_and_check(domain_text, problem_text):
-
     """Try to parse the problem and check its start state.
 
     Returns (problem, errors). If errors is empty, the problem is ready to plan.
@@ -73,8 +73,15 @@ def load_and_check(domain_text, problem_text):
         return None, [f"The PDDL could not be parsed: {e}"]
     return problem, check_blocksworld_state(problem)
 
-def generate_with_repair(domain_text, task):
-    """Ask the LLM for a problem file, feeding back errors until it passes or we give up."""
+
+def generate_with_repair(domain_text, task, use_few_shot=USE_FEW_SHOT,
+                         max_attempts=MAX_ATTEMPTS, verbose=True):
+    """Ask the LLM for a problem file, feeding back errors until it passes or we give up.
+
+    Returns a list of attempts. Each attempt is a dict with keys
+    'problem' (parsed problem or None), 'text' (the PDDL) and 'errors' (list).
+    The last attempt in the list is the final answer.
+    """
 
     def make_request(t):
         return (f"Domain:\n{domain_text}\n\nTask:\n{t}\n\n"
@@ -83,26 +90,28 @@ def generate_with_repair(domain_text, task):
     messages = [{"role": "system", "content": SYSTEM_PROMPT}]
 
     # Show the worked example as if it were an earlier question and a perfect answer
-    if USE_FEW_SHOT:
+    if use_few_shot:
         messages.append({"role": "user", "content": make_request(EXAMPLE_TASK)})
         messages.append({"role": "assistant", "content": EXAMPLE_PDDL})
 
     messages.append({"role": "user", "content": make_request(task)})
 
-    for attempt in range(1, MAX_ATTEMPTS + 1):
-        print(f"\n--- Attempt {attempt} ---")
+    attempts = []
+    for attempt in range(1, max_attempts + 1):
         reply = ask_llm(messages)
         problem_text = extract_pddl(reply)
-        print(problem_text)
-
         problem, errors = load_and_check(domain_text, problem_text)
-        if not errors:
-            print("Check: OK")
-            return problem, problem_text, attempt
+        attempts.append({"problem": problem, "text": problem_text, "errors": errors})
 
-        print("Check: FAILED")
-        for error in errors:
-            print("  -", error)
+        if verbose:
+            print(f"\n--- Attempt {attempt} ---")
+            print(problem_text)
+            print("Check: OK" if not errors else "Check: FAILED")
+            for error in errors:
+                print("  -", error)
+
+        if not errors:
+            break
 
         # Feed the model its own answer plus the errors, and ask for a fix
         messages.append({"role": "assistant", "content": reply})
@@ -114,26 +123,30 @@ def generate_with_repair(domain_text, task):
         )
         messages.append({"role": "user", "content": feedback})
 
-    return None, None, MAX_ATTEMPTS
+    return attempts
 
 
+def plan_and_validate(problem, verbose=True):
+    """Solve the problem and independently validate the plan.
 
-        
-
-def plan_and_validate(problem):
-    """Solve the problem and independently validate the plan."""
+    Returns (plan_found, plan_valid).
+    """
     with OneshotPlanner(name="pyperplan") as planner:
         result = planner.solve(problem)
-    print("\nPlanner status:", result.status.name)
+    if verbose:
+        print("\nPlanner status:", result.status.name)
     if result.plan is None:
-        print("No plan found.")
-        return
-    print("Plan:")
-    for step, action in enumerate(result.plan.actions, start=1):
-        print(f"  {step}. {action}")
+        if verbose:
+            print("No plan found.")
+        return False, False
     with PlanValidator(problem_kind=problem.kind, plan_kind=result.plan.kind) as validator:
         validation = validator.validate(problem, result.plan)
-    print("Validation:", validation.status.name)
+    if verbose:
+        print("Plan:")
+        for step, action in enumerate(result.plan.actions, start=1):
+            print(f"  {step}. {action}")
+        print("Validation:", validation.status.name)
+    return True, validation.status.name == "VALID"
 
 
 if __name__ == "__main__":
@@ -145,10 +158,11 @@ if __name__ == "__main__":
         "Goal: build a tower with A on top of B, and B on top of C."
     )
 
-    problem, problem_text, attempts = generate_with_repair(domain_text, task)
-    if problem is None:
-        print(f"\nGave up after {attempts} attempts.")
+    attempts = generate_with_repair(domain_text, task)
+    final = attempts[-1]
+    if final["errors"]:
+        print(f"\nGave up after {len(attempts)} attempts.")
         sys.exit(1)
 
-    print(f"\nPassed the check after {attempts} attempt(s).")
-    plan_and_validate(problem)
+    print(f"\nPassed the check after {len(attempts)} attempt(s).")
+    plan_and_validate(final["problem"])
